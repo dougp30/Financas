@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<title>Controle de Gastos</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--bg:#000;--cd:#111;--bd:#222;--tx:#f2f2f2;--mu:#8a8a8a;--ac:#c6ff2e;--rd:#ff5d5d}
+body{background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(70px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:auto;padding:14px}
+.card{background:var(--cd);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:12px}
+h2{font-size:12px;color:var(--mu);font-weight:600;margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.g3 .card{padding:10px;margin:0}
+.big{font-size:16px;font-weight:700;margin-top:4px}
+.mu{color:var(--mu);font-size:12px}.up{color:var(--rd)}.dn{color:var(--ac)}
+input,select,textarea,button{font:inherit;color:var(--tx);background:#0b0b0b;border:1px solid var(--bd);border-radius:12px;padding:10px;width:100%}
+button{cursor:pointer;background:var(--ac);color:#000;font-weight:700;border:0}
+button.s{background:#1a1a1a;color:var(--tx);border:1px solid var(--bd);font-weight:500}
+.f{display:grid;gap:8px}.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#0a0a0a;border-top:1px solid var(--bd);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:14px 0;color:var(--mu);font-weight:600;cursor:pointer}nav a.on{color:var(--ac)}
+.bar{height:8px;background:#222;border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
+.tip{padding:10px 0;border-top:1px solid var(--bd)}
+.x{width:auto;padding:6px 12px}
+.li{padding:8px 0;border-top:1px solid var(--bd)}
+</style></head><body><main id="a"></main><nav id="n"></nav>
+<script>
+const $=s=>document.getElementById(s),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const R=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+// Categorias e palavras-chave (o app aprende: ao trocar a categoria de um nome, ele lembra)
+const CATS={'Ignorar':['fatura','mesma titularidade','entre contas'],'Compras':['loja','shop','magalu','amazon','shein','mercado livre'],'Luz':['enel','copel','cemig','energia'],'Água':['sanepar','sabesp','copasa','agua','saneamento'],'Mercado':['mercado','super','atacad','assai','carrefour','market'],'Transporte':['uber','99 ','posto','combust','shell','ipiranga','estaciona','pedagio'],'Alimentação':['restaurante','lanche','ifood','padaria','pizza','burger','cafe','acai'],'Saúde':['farmacia','drog','clinica','hospital'],'Assinaturas':['netflix','spotify','prime','youtube','disney','icloud','google one'],'Lazer':['cinema','steam','playstation','jogo','ingresso'],'Salário':['salario','folha'],'Reembolso':['reembolso','estorno'],'Outros':[]};
+const COL=['#555','#ff4fa3','#ffd84c','#4cc9ff','#2ecc71','#ffa24c','#ff6b6b','#b388ff','#7fdbca','#c6ff2e','#9aa0a6','#8a8a8a'];
+const cats=Object.keys(CATS),col=c=>COL[cats.indexOf(c)%COL.length];
+const K='fin_v1';let S;try{S=JSON.parse(localStorage.getItem(K))}catch{}S=S||{tx:[],rules:{},orc:{}};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch{alert('Não consegui salvar (armazenamento cheio).')}};
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+let M=today().slice(0,7),tab='i';
+function guess(n){const k=norm(n);if(S.rules[k])return S.rules[k];for(const[c,w]of Object.entries(CATS))if(w.some(x=>k.includes(x)))return c;return'Outros'}
+const pm=(m,n)=>{const d=new Date(m+'-15T12:00');d.setMonth(d.getMonth()+n);return d.toISOString().slice(0,7)};
+const ml=m=>new Date(m+'-15T12:00').toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}).replace('.','');
+const inM=m=>S.tx.filter(t=>t.d.startsWith(m)&&t.c!=='Ignorar');
+const sum=(a,t)=>a.filter(x=>x.t===t).reduce((s,x)=>s+x.v,0);
+function byCat(m){const o={};inM(m).filter(x=>x.t==='s').forEach(x=>o[x.c]=(o[x.c]||0)+x.v);return o}
+// Lê o texto de uma notificação (ex.: "Você recebeu um Pix de R$ 50,00 de João")
+function parseN(x){const m=x.match(/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/);if(!m)return null;const k=norm(x.slice(0,x.indexOf(m[0]))),rest=x.slice(x.indexOf(m[0])+m[0].length),
+q=rest.match(/^[,\s]*(?:de|do|da|para|no|na|em)\s+(.+?)(?=,?\s*(?:CNPJ|CPF)\b|,?\s+(?:às|as)\s+\d|,?\s+em\s+\d{1,2}\/\d{1,2}|\s*$)/i)||rest.match(/(?:\bde|\bdo|\bda|\bpara|\bno|\bna|\bem)\s+(.+?)\s+(?:às|as)\s+\d/i),
+dm=x.match(/(?<![\d.])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/);
+const n=(q?q[1]:'Notificação').replace(/^estabelecimento\s+/i,'').replace(/^["“]+|["”]+$/g,'').replace(/[\s.,]+$/,'').trim();
+let d=null;if(dm){const y=dm[3]||new Date().getFullYear(),a=`${y}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`;d=!dm[3]&&a>today()?`${y-1}-${a.slice(5)}`:a}
+return{v:parseFloat(m[1].replace(/\./g,'').replace(',','.')),t:/recebido|recebeu|credito|deposito/.test(k)&&!/enviado|enviou|compra|pagamento/.test(k)?'e':'s',n,d}}
+// Gancho para a leitura automática de notificações (app Android, etapa futura)
+window.addFromNotification=(texto,app)=>{const r=parseN(texto);if(!r)return false;add({...r,c:guess(r.n),d:r.d||today()});render();return true};
+function add(x){x.id=Date.now()*10+Math.floor(Math.random()*10);if(x.c!==guess(x.n))S.rules[norm(x.n)]=x.c;S.tx.push(x);save()}
+function tips(){const r=[],sp=byCat(M),pv=byCat(pm(M,-1)),a=inM(M),tot=sum(a,'s'),ent=sum(a,'e');
+for(const c in sp){const o=S.orc[c];if(o>0){const p=sp[c]/o*100;if(p>=100)r.push(`🚨 ${c} passou do orçamento: ${R(sp[c])} de ${R(o)}.`);else if(p>=80)r.push(`⚠️ ${c} já usou ${Math.round(p)}% do orçamento (${R(sp[c])} de ${R(o)}).`)}
+if(pv[c]>50&&sp[c]>pv[c]*1.3)r.push(`📈 ${c} subiu ${Math.round((sp[c]/pv[c]-1)*100)}% em relação ao mês passado.`)}
+const now=new Date();if(M===today().slice(0,7)){const dd=now.getDate(),dm=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();if(dd>=5&&tot>0)r.push(`🔮 No ritmo atual, você fecha o mês gastando ${R(tot/dd*dm)}`+(ent>0?` (entraram ${R(ent)}).`:'.'))}
+const w=Date.now()-7*864e5,fr={};S.tx.filter(x=>x.t==='s'&&x.c!=='Ignorar'&&new Date(x.d+'T12:00')>=w).forEach(x=>{const k=norm(x.n);(fr[k]=fr[k]||{n:x.n,q:0,v:0}).q++;fr[k].v+=x.v});
+Object.values(fr).filter(f=>f.q>=3).forEach(f=>r.push(`🔁 ${f.q} gastos em "${E(f.n)}" nos últimos 7 dias (${R(f.v)}).`));
+return r.length?r:['Nada fora do padrão por enquanto. Defina limites na aba Orçamento para receber alertas.']}
+const head=()=>`<div class=row style="margin-bottom:12px"><button class="s x" onclick="mv(-1)">‹</button><b style="text-transform:capitalize">${ml(M)}</b><button class="s x" onclick="mv(1)">›</button></div>`;
+function home(){const a=inM(M),e=sum(a,'e'),s=sum(a,'s'),sp=byCat(M),pv=byCat(pm(M,-1)),ks=Object.keys(sp).sort((x,y)=>sp[y]-sp[x]);
+const ms=[];for(let i=5;i>=0;i--){const m=pm(M,-i),b=inM(m);ms.push({m,e:sum(b,'e'),s:sum(b,'s')})}
+const mx=Math.max(1,...ms.flatMap(x=>[x.e,x.s]));
+const bars=ms.map((x,i)=>{const X=i*50+8,he=x.e/mx*90,hs=x.s/mx*90;return `<rect x="${X}" y="${100-he}" width="14" height="${he}" rx="3" fill="#c6ff2e"/><rect x="${X+16}" y="${100-hs}" width="14" height="${hs}" rx="3" fill="#555"/><text x="${X+15}" y="116" font-size="10" fill="#8a8a8a" text-anchor="middle">${ml(x.m).split(' ')[0]}</text>`}).join('');
+const C=2*Math.PI*40;let off=0;
+const arcs=ks.map(c=>{const d=sp[c]/s*C,o=off;off+=d;return `<circle cx="60" cy="60" r="40" fill="none" stroke="${col(c)}" stroke-width="16" stroke-dasharray="${d} ${C-d}" stroke-dashoffset="${-o}" transform="rotate(-90 60 60)"/>`}).join('');
+const list=ks.map(c=>{const p=pv[c],dl=p?Math.round((sp[c]/p-1)*100):null;return `<div class="row li"><span><i class="dot" style="background:${col(c)}"></i>${c}<div class="mu">${Math.round(sp[c]/s*100)}%${dl!==null?` · <span class="${dl>0?'up':'dn'}">${dl>0?'+':''}${dl}% vs mês ant.</span>`:''}</div></span><b>${R(sp[c])}</b></div>`}).join('');
+return head()+`<div class="g3"><div class="card"><div class="mu">Entradas</div><div class="big">${R(e)}</div></div><div class="card"><div class="mu">Saídas</div><div class="big">${R(s)}</div></div><div class="card"><div class="mu">Sobrou</div><div class="big ${e-s<0?'up':'dn'}">${R(e-s)}</div></div></div>
+<div class="card" style="margin-top:12px"><h2>Entradas × saídas</h2><svg viewBox="0 0 300 124" width="100%">${bars}</svg><div class="mu">🟩 entradas · ⬜ saídas</div></div>
+<div class="card"><h2>Gastos por categoria</h2>${ks.length?`<div style="text-align:center"><svg viewBox="0 0 120 120" width="150">${arcs}<text x="60" y="64" font-size="10" fill="#f2f2f2" text-anchor="middle">${R(s)}</text></svg></div>${list}`:'<div class="mu">Sem gastos neste mês.</div>'}</div>
+<div class="card"><h2>Dicas</h2>${tips().map(t=>`<div class="tip">${t}</div>`).join('')}</div>`}
+function lanc(){const a=S.tx.filter(t=>t.d.startsWith(M)).sort((x,y)=>y.d.localeCompare(x.d)||y.id-x.id);
+return head()+`<div class="card"><h2>Novo lançamento</h2><div class="f">
+<textarea id="nt" rows="2" placeholder="Cole aqui o texto de uma notificação (ex.: Você recebeu um Pix de R$ 50,00)"></textarea><button class="s" onclick="rd()">Ler notificação</button>
+<div class="f2"><select id="ty"><option value="s">Saída</option><option value="e">Entrada</option></select><input id="v" type="number" step="0.01" inputmode="decimal" placeholder="Valor"></div>
+<input id="ds" placeholder="Descrição (ex.: Mercado Central)" onchange="ac()"><div class="f2"><select id="ct">${cats.map(c=>`<option>${c}</option>`).join('')}</select><input id="dt" type="date" value="${today()}"></div>
+<button onclick="ad()">Adicionar</button></div></div>
+<div class="card"><h2>Lançamentos do mês</h2>${a.length?a.map(t=>`<div class="row li"><span><b>${E(t.n)}</b><div class="mu">${t.d.slice(8)}/${t.d.slice(5,7)} · <select style="width:auto;padding:2px 6px;font-size:12px" onchange="sc(${t.id},this.value)">${cats.map(c=>`<option ${c===t.c?'selected':''}>${c}</option>`).join('')}</select></div></span><span class="row"><b class="${t.t==='e'?'dn':''}">${t.t==='e'?'+':'−'}${R(t.v)}</b><button class="s x" onclick="rm(${t.id})">✕</button></span></div>`).join(''):'<div class="mu">Nenhum lançamento.</div>'}</div>`}
+function orc(){const sp=byCat(M);
+return head()+`<div class="card"><h2>Orçamento mensal por categoria</h2>${cats.filter(c=>!['Ignorar','Salário','Reembolso'].includes(c)).map(c=>{const o=S.orc[c]||0,g=sp[c]||0,p=o?Math.min(100,g/o*100):0;return `<div class="li"><div class="row"><span><i class="dot" style="background:${col(c)}"></i>${c}</span><input type="number" inputmode="decimal" style="width:110px" placeholder="Limite" value="${o||''}" onchange="so('${c}',this.value)"></div><div class="mu">${R(g)}${o?` de ${R(o)}`:''}</div><div class="bar"><i style="width:${p}%;background:${o&&g>o?'var(--rd)':'var(--ac)'}"></i></div></div>`}).join('')}</div>
+<div class="card"><h2>Backup</h2><div class="f2"><button class="s" onclick="ex()">Exportar</button><label class="s" style="display:block;text-align:center;padding:10px;border:1px solid var(--bd);border-radius:12px;background:#1a1a1a">Importar<input type="file" accept=".json" hidden onchange="im(event)"></label></div><div class="mu" style="margin-top:8px">Os dados ficam só neste aparelho. Exporte um backup de vez em quando.</div></div>`}
+const mv=n=>{M=pm(M,n);render()};
+function ac(){const d=$('ds').value;if(d)$('ct').value=guess(d)}
+function rd(){const r=parseN($('nt').value);if(!r){alert('Não achei um valor em R$ no texto.');return}$('ty').value=r.t;$('v').value=r.v;$('ds').value=r.n;if(r.d)$('dt').value=r.d;ac()}
+function ad(){const v=parseFloat($('v').value),n=$('ds').value.trim();if(!(v>0)||!n){alert('Informe valor e descrição.');return}add({v,t:$('ty').value,n,c:$('ct').value,d:$('dt').value||today()});render()}
+function sc(id,c){const t=S.tx.find(x=>x.id===id);S.rules[norm(t.n)]=c;S.tx.forEach(x=>{if(norm(x.n)===norm(t.n))x.c=c});save();render()}
+const rm=id=>{if(confirm('Remover este lançamento?')){S.tx=S.tx.filter(x=>x.id!==id);save();render()}};
+const so=(c,v)=>{S.orc[c]=parseFloat(v)||0;save();render()};
+function ex(){if(window.Android){Android.exportar(JSON.stringify(S));return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='gastos-backup-'+today()+'.json';a.click()}
+function im(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.tx))throw 0;S={tx:d.tx,rules:d.rules||{},orc:d.orc||{}};save();render()}catch{alert('Arquivo inválido.')}};r.readAsText(f)}
+function render(){$('a').innerHTML=tab==='i'?home():tab==='l'?lanc():orc();$('n').innerHTML=[['i','Início'],['l','Lançar'],['o','Orçamento']].map(([k,l])=>`<a class="${tab===k?'on':''}" onclick="tab='${k}';render();scrollTo(0,0)">${l}</a>`).join('')}
+render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
